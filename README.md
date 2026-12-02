@@ -247,3 +247,33 @@ rm -f socconnect-v1-updated.tar
 
 Verification: Run sudo docker exec socconnect-app ls -la /socconnect/client/root.html to confirm the file persists across container recreation, then refresh [http://192.168.100.115:8090](http://192.168.100.115:8090) in an Incognito window to confirm the SOCConnect UI loads.
 -------
+
+
+1:35
+
+root.html (and the rest of the compiled webapp files) is currently inside ~/mattermost/server/client on inference, so you can copy that entire client directory directly to the target machine (192.168.100.115) and inject it into the running socconnect-app container.
+Step 1: Transfer the client Folder from inference (192.168.100.22)
+Run this command on inference@inference to copy the entire compiled client directory over to the target machine:
+scp -r ~/mattermost/server/client socconnect@192.168.100.115:~/socconnect/client_files
+
+Verification: scp completes without errors and transfers root.html along with all .js, .css, and static assets.
+Step 2: Copy the Files into the Container on the Target Machine (192.168.100.115)
+Switch to the terminal on socconnect@socconnect (192.168.100.115) and copy the transferred files into /socconnect/client/ inside the running container:
+# 1. Ensure index.html exists alongside root.html for SPA routing
+cp -n ~/socconnect/client_files/root.html ~/socconnect/client_files/index.html
+
+# 2. Copy all client assets into the running container
+sudo docker cp ~/socconnect/client_files/. socconnect-app:/socconnect/client/
+
+# 3. Fix ownership so the container user (UID 2000) can read them
+sudo docker exec -u root socconnect-app chown -R 2000:2000 /socconnect/client
+
+Verification: Run sudo docker exec socconnect-app ls -la /socconnect/client/root.html and confirm root.html is listed.
+Step 3: Restart the Container and Test in Browser
+Restart socconnect-app so it serves the updated client directory, then test in an Incognito/Private browser window (Ctrl + Shift + N):
+cd ~/socconnect
+sudo docker compose restart socconnect-app
+
+Verification: Open [http://192.168.100.115:8090](http://192.168.100.115:8090) in your browser and confirm the SOCConnect login or initial setup screen loads properly.
+(Note: Because docker cp modifies the running container's filesystem rather than the base image, repeat the docker compose build --no-cache step on inference later when convenient if you want the files baked permanently into socconnect:v1.)
+
