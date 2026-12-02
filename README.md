@@ -11,7 +11,20 @@
     ├── i18n/
     ├── prepackaged_plugins/
     └── templates/
+    # 1. Create the main Docker build workspace and subdirectories
+mkdir -p ~/socconnect-docker/{server,volumes/app/{data,logs,plugins,client/plugins},volumes/db/var/lib/postgresql/data}
 
+# 2. Move into the workspace
+cd ~/socconnect-docker
+
+# 3. Copy your compiled binary, rebranded client assets, and config from your working server
+cp -r ~/mattermost/server/{bin,client,fonts,i18n,templates,prepackaged_plugins} ./server/
+cp ~/mattermost/server/config/config.json ./config.json
+
+# 4. Set ownership to UID/GID 2000 so the non-root container user can read/write them
+sudo chown -R 2000:2000 config.json volumes/app
+
+----------
 Dockerfile
 FROM ubuntu:24.04
 
