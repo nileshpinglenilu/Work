@@ -186,4 +186,64 @@ You can verify what is inside /socconnect/client right now and copy the compiled
 Make the Fix Permanent in the Docker Image
 Once the site loads, update your Dockerfile on inference later when convenient so future container rebuilds keep the files automatically—otherwise docker compose up -d --force-recreate will revert /socconnect/client to the image layer. Ensure ~/socconnect-docker/server/client/ contains all files from ~/mattermost/server/client/ before running docker compose build.
 
+--------------------------------------------
+scp -r ~/mattermost/server/client/* socconnect@192.168.100.115:~/socconnect/client_files/
 
+-------
+sudo docker cp ~/socconnect/client_files/. socconnect-app:/socconnect/client/
+sudo docker exec -u root socconnect-app chown -R 2000:2000 /socconnect/client
+--------
+cd ~/socconnect
+sudo docker compose restart socconnect-app
+----------
+include client in docker
+The socconnect:v1 image missed the client files because ~/socconnect-docker/server/client was empty when the image was built, or root.html was not present in the source directory at build time. Follow these steps to populate the build context on your build server (inference), rebuild the image, and replace it on the target machine (192.168.100.115).
+Step 1: Populate the Build Context on inference (192.168.100.22)
+Run these commands on your build machine to copy the compiled frontend assets into your Docker build folder:
+cd ~/socconnect-docker
+
+# 1. Remove any empty or stale client directory in the build context
+rm -rf ./server/client
+
+# 2. Copy the complete compiled client folder from your working server
+cp -r ~/mattermost/server/client ./server/client
+
+# 3. Ensure index.html exists alongside root.html for SPA routing
+cp -n ./server/client/root.html ./server/client/index.html
+
+Verification: Run ls -la ~/socconnect-docker/server/client/root.html and confirm the file is listed and non-empty.
+Step 2: Rebuild the socconnect:v1 Image Without Cache
+Rebuild the image using --no-cache so Docker layers the newly populated server/client directory into /socconnect/client:
+cd ~/socconnect-docker
+
+# 1. Rebuild socconnect:v1 cleanly
+docker compose build --no-cache socconnect-app
+
+# 2. Verify root.html is baked inside the new image
+docker run --rm socconnect:v1 ls -la /socconnect/client/root.html
+
+Verification: The temporary container prints -rw-r--r-- ... /socconnect/client/root.html owned by socconnect (UID 2000).
+Step 3: Export and Transfer the Updated Image
+Save only the updated socconnect:v1 image (no need to re-export postgres:16-alpine) and copy it to the target server:
+# 1. Package the updated image into a tar archive
+docker save socconnect:v1 -o socconnect-v1-updated.tar
+
+# 2. Transfer the archive to the target machine
+scp socconnect-v1-updated.tar socconnect@192.168.100.115:~/socconnect/
+
+Verification: scp completes at 100% without connection or disk space errors.
+Step 4: Load and Recreate the Container on Target (192.168.100.115)
+On the target machine (192.168.100.115), load the updated image and recreate socconnect-app:
+cd ~/socconnect
+
+# 1. Load the updated image into Docker
+sudo docker load -i socconnect-v1-updated.tar
+
+# 2. Recreate the app container using the new image (keeps DB and volumes intact)
+sudo docker compose up -d --force-recreate socconnect-app
+
+# 3. Clean up the temporary tar archive
+rm -f socconnect-v1-updated.tar
+
+Verification: Run sudo docker exec socconnect-app ls -la /socconnect/client/root.html to confirm the file persists across container recreation, then refresh [http://192.168.100.115:8090](http://192.168.100.115:8090) in an Incognito window to confirm the SOCConnect UI loads.
+-------
