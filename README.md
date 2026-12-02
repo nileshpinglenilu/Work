@@ -160,3 +160,30 @@ mkdir -p volumes/app/{data,logs,plugins,client/plugins} volumes/db/var/lib/postg
 sudo chown -R 2000:2000 config.json volumes/app
 docker compose up -d
 
+===================================================
+The error open /socconnect/client/root.html: no such file or directory means /socconnect/client/ inside the running container does not contain the compiled webapp files—usually because server/client/ was empty when docker compose build ran, or config.json still has ClientSettings.Directory pointing to a custom local path.
+Quick Fix on the Target Machine (192.168.100.115)
+You can verify what is inside /socconnect/client right now and copy the compiled webapp files into the container without rebuilding the image.
+ 1. Check what is inside /socconnect/client
+   1 min
+   Run this command on the target machine (socconnect@socconnect) to check if root.html exists inside the container:
+   sudo docker exec -it socconnect-app ls -la /socconnect/client
+   Verification: If root.html is missing from the output, server/client/ was empty when the image was built.
+ 2. Copy compiled client assets into the container
+   2 min
+   On your build machine (inference), verify ~/socconnect-docker/server/client/root.html exists, transfer the client folder over to the target machine (192.168.100.115), and inject it into the container:
+   * On inference (192.168.100.22):
+     scp -r ~/mattermost/server/client socconnect@192.168.100.115:~/socconnect/
+   * On target machine (192.168.100.115):
+     sudo docker cp ~/socconnect/client/. socconnect-app:/socconnect/client/
+     sudo docker exec -u root socconnect-app chown -R 2000:2000 /socconnect/client
+   Verification: Re-run sudo docker exec -it socconnect-app ls -la /socconnect/client and confirm root.html and the .js/.css bundles appear.
+ 3. Restart the container and reload the browser
+   1 min
+   Restart socconnect-app so Mattermost initializes the static assets cleanly, then open [http://192.168.100.115:8090](http://192.168.100.115:8090) in a private/incognito window:
+   sudo docker compose restart socconnect-app
+   Verification: The SOCConnect login or initial admin setup page loads in the browser instead of the no such file or directory error.
+Make the Fix Permanent in the Docker Image
+Once the site loads, update your Dockerfile on inference later when convenient so future container rebuilds keep the files automatically—otherwise docker compose up -d --force-recreate will revert /socconnect/client to the image layer. Ensure ~/socconnect-docker/server/client/ contains all files from ~/mattermost/server/client/ before running docker compose build.
+
+
